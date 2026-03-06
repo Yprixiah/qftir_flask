@@ -1,0 +1,159 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8"/>
+  <title>qFTIR demo</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 16px; }
+    .container { display: grid; grid-template-columns: 360px 1fr; gap: 16px; align-items: start; }
+    .panel { border: 1px solid #eee; border-radius: 10px; padding: 12px; background: #fafafa; }
+    .panel h3 { margin: 0 0 10px 0; }
+    .row { margin: 8px 0; }
+    label { margin-right: 6px; }
+    input, select, button { margin-right: 8px; }
+    .small { color: #555; font-size: 0.9em; }
+    .muted { color: #777; }
+
+    .main { border: 1px solid #f0f0f0; border-radius: 10px; padding: 12px; background: white; }
+    canvas { border: 1px solid #f0f0f0; border-radius: 10px; }
+
+    .bottom { margin-top: 14px; display: grid; grid-template-columns: 1fr 520px; gap: 16px; align-items: start; }
+    pre { background: #f6f6f6; padding: 10px; border-radius: 10px; overflow: auto; }
+
+    .tabs { display:flex; gap:12px; align-items:center; margin-bottom: 8px; }
+    .plotbox {
+      width: 980px;
+      height: 420px;
+      border: 1px solid #f0f0f0;
+      border-radius: 10px;
+    }
+  </style>
+</head>
+<body>
+
+<h2>qFTIR: spectra-as-states demo</h2>
+
+<div class="container">
+
+  <div>
+
+    <div class="panel">
+      <h3>Mixture</h3>
+      <div class="row">
+        <label>A:</label>
+        <select id="molA">
+          {% for m in molecules %}
+            <option value="{{m}}">{{m}}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="row">
+        <label>B:</label>
+        <select id="molB">
+          {% for m in molecules %}
+            <option value="{{m}}">{{m}}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="row">
+        <label>Fraction A:</label>
+        <input type="range" id="ratio" min="0" max="1" step="0.01" value="1.00">
+        <span id="ratioVal">1.00</span>
+      </div>
+
+      <div class="row">
+        <label>STD:</label><input id="std" value="25.0" size="6"/>
+        <label>Noise:</label><input id="noise" value="0.05" size="6"/>
+        <label>Drift:</label><input id="drift" value="0.0" size="6"/>
+      </div>
+
+      <div class="row">
+        <button id="runMixture">Run mixture</button>
+        <span class="small muted">Updates main graph + bars + results.</span>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3>Ratio sweep</h3>
+      <div class="row">
+        <label>Steps:</label><input id="ratioSteps" value="41" size="6"/>
+      </div>
+      <div class="row">
+        <button id="runRatioSweep">Run ratio sweep</button>
+        <button id="downloadRatio" disabled>Download CSV</button>
+      </div>
+      <div class="small">Plots A-fraction estimates vs true ratio (+ overlaps, y=x).</div>
+    </div>
+
+    <div class="panel">
+      <h3>Noise sweep</h3>
+      <div class="row">
+        <label>Ratio:</label><input id="noiseRatio" value="0.50" size="6"/>
+        <label>Noise max:</label><input id="noiseMax" value="0.15" size="6"/>
+      </div>
+      <div class="row">
+        <label>Steps:</label><input id="noiseSteps" value="13" size="6"/>
+        <label>Trials:</label><input id="noiseTrials" value="8" size="6"/>
+      </div>
+      <div class="row">
+        <button id="runNoiseSweep">Run noise sweep</button>
+        <button id="downloadNoise" disabled>Download CSV</button>
+      </div>
+      <div class="small">Plots MAE vs noise for state-based and raw-intensity unmixing.</div>
+    </div>
+
+    <div class="panel">
+      <h3>LogReg retrain (Pure-ID)</h3>
+      <div class="row">
+        <label>Samples/mol:</label><input id="trainSamples" value="{{ clf_settings.samples_per_mol }}" size="6"/>
+        <label>Train noise max:</label><input id="trainNoiseMax" value="{{ clf_settings.noise_max }}" size="6"/>
+      </div>
+      <div class="row">
+        <button id="retrain">Retrain</button>
+        <span class="small" id="retrainStatus"></span>
+      </div>
+      <div class="small">Affects Pure-ID panel (when fraction A ≈ 0 or 1).</div>
+    </div>
+
+    <div class="panel">
+      <h3>Status</h3>
+      <div id="status" class="small">Ready.</div>
+    </div>
+
+  </div>
+
+  <div class="main">
+    <div class="tabs">
+      <strong>Main Graph</strong>
+      <span class="small muted" id="mainTitle">—</span>
+    </div>
+
+    <div id="mainPlot" class="plotbox"></div>
+    <div class="small muted" id="mainInfo"></div>
+
+    <div class="bottom">
+      <div>
+        <h3>Results</h3>
+        <pre id="resultsOut">(run an experiment)</pre>
+      </div>
+
+      <div>
+        <h3>Bar charts</h3>
+        <div class="small muted">Bars update when you run “Mixture”.</div>
+        <div style="height:10px"></div>
+        <canvas id="barOverlap" width="500" height="220"></canvas>
+        <div style="height:10px"></div>
+        <canvas id="barMix" width="500" height="260"></canvas>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>
