@@ -105,16 +105,16 @@
     </div>
 
     <div class="panel">
-      <h3>LogReg retrain (Pure-ID)</h3>
+      <h3>LogReg (Pure-ID)</h3>
       <div class="row">
         <label>Samples/mol:</label><input id="trainSamples" value="{{ clf_settings.samples_per_mol }}" size="6"/>
         <label>Train noise max:</label><input id="trainNoiseMax" value="{{ clf_settings.noise_max }}" size="6"/>
       </div>
       <div class="row">
-        <button id="retrain">Retrain</button>
+        <button id="retrain">Train / Retrain LogReg</button>
         <span class="small" id="retrainStatus"></span>
       </div>
-      <div class="small">Affects Pure-ID panel (when fraction A ≈ 0 or 1).</div>
+      <div class="small" id="clfStatusText">Classifier status: not trained.</div>
     </div>
 
     <div class="panel">

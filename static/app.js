@@ -115,6 +115,22 @@ document.addEventListener("DOMContentLoaded", () => {
     document.getElementById("resultsOut").textContent = text;
   }
 
+  async function refreshClassifierStatus() {
+    try {
+      const res = await fetch("/api/clf_status");
+      const d = await res.json();
+      const el = document.getElementById("clfStatusText");
+
+      if (d.trained) {
+        el.textContent = `Classifier status: trained (samples/mol=${d.clf_settings.samples_per_mol}, noise_max=${d.clf_settings.noise_max}).`;
+      } else {
+        el.textContent = "Classifier status: not trained. Click 'Train / Retrain LogReg' to enable Pure-ID.";
+      }
+    } catch {
+      document.getElementById("clfStatusText").textContent = "Classifier status: unknown.";
+    }
+  }
+
   async function runMixture() {
     try {
       setStatus("Running mixture…");
@@ -165,12 +181,17 @@ document.addEventListener("DOMContentLoaded", () => {
       out += "NNLS:\n" + (data.mixture_estimate_nnls_raw||[]).map(r => `${r.mol}: ${(100*r.fraction).toFixed(1)}%`).join("\n");
       out += "\nRidge:\n" + (data.mixture_estimate_ridge_raw||[]).map(r => `${r.mol}: ${(100*r.fraction).toFixed(1)}%`).join("\n");
 
-      if (data.is_pure && data.pure_id) {
+      if (data.is_pure) {
         out += "\n\nPure ID (LogReg)\n";
-        out += `Overlap winner: ${data.pure_id.overlap_winner}\n`;
-        out += `LogReg winner:  ${data.pure_id.logreg_winner}\n`;
-        out += `(trained: noise_max=${data.pure_id.train_noise_max}, samples/mol=${data.pure_id.train_samples_per_mol})\n`;
-        out += "Top-3:\n" + (data.pure_id.logreg_top3||[]).map(r => `${r.mol}: ${(100*r.prob).toFixed(1)}%`).join("\n");
+        if (!data.clf_trained || !data.pure_id || data.pure_id.trained === false) {
+          out += `${data.pure_id?.message || "LogReg classifier not trained yet."}\n`;
+          out += `Overlap winner (still available): ${data.pure_id?.overlap_winner || "n/a"}\n`;
+        } else {
+          out += `Overlap winner: ${data.pure_id.overlap_winner}\n`;
+          out += `LogReg winner:  ${data.pure_id.logreg_winner}\n`;
+          out += `(trained: noise_max=${data.pure_id.train_noise_max}, samples/mol=${data.pure_id.train_samples_per_mol})\n`;
+          out += "Top-3:\n" + (data.pure_id.logreg_top3||[]).map(r => `${r.mol}: ${(100*r.prob).toFixed(1)}%`).join("\n");
+        }
       }
 
       setResults(out);
@@ -191,6 +212,7 @@ document.addEventListener("DOMContentLoaded", () => {
       );
 
       setStatus("Mixture complete.");
+      refreshClassifierStatus();
     } catch (e) {
       setStatus(`JS error: ${e}`);
     }
@@ -226,51 +248,13 @@ document.addEventListener("DOMContentLoaded", () => {
       lastRatioSweep = d;
 
       const traces = [
-        {
-          x: d.r, y: d.r,
-          type: "scatter", mode: "lines",
-          name: "Reference y=x",
-          line: { width: 2, dash: "dash" }
-        },
-        {
-          x: d.r, y: d.nnls_A_raw,
-          type: "scatter", mode: "lines",
-          name: "NNLS (RAW) Â",
-          line: { width: 3 }
-        },
-        {
-          x: d.r, y: d.nnls_A_state,
-          type: "scatter", mode: "lines",
-          name: "NNLS (STATE) Â",
-          line: { width: 3 }
-        },
-        {
-          x: d.r, y: d.overlap_A,
-          type: "scatter", mode: "lines",
-          name: "Overlap(A, ψ)",
-          line: { width: 2 }
-        },
-        {
-          x: d.r, y: d.ridge_A_raw,
-          type: "scatter", mode: "lines",
-          name: "Ridge (RAW) Â",
-          visible: "legendonly",
-          line: { width: 2 }
-        },
-        {
-          x: d.r, y: d.ridge_A_state,
-          type: "scatter", mode: "lines",
-          name: "Ridge (STATE) Â",
-          visible: "legendonly",
-          line: { width: 2 }
-        },
-        {
-          x: d.r, y: d.overlap_B,
-          type: "scatter", mode: "lines",
-          name: "Overlap(B, ψ)",
-          visible: "legendonly",
-          line: { width: 2 }
-        }
+        { x: d.r, y: d.r, type: "scatter", mode: "lines", name: "Reference y=x", line: { width: 2, dash: "dash" } },
+        { x: d.r, y: d.nnls_A_raw, type: "scatter", mode: "lines", name: "NNLS (RAW) Â", line: { width: 3 } },
+        { x: d.r, y: d.nnls_A_state, type: "scatter", mode: "lines", name: "NNLS (STATE) Â", line: { width: 3 } },
+        { x: d.r, y: d.overlap_A, type: "scatter", mode: "lines", name: "Overlap(A, ψ)", line: { width: 2 } },
+        { x: d.r, y: d.ridge_A_raw, type: "scatter", mode: "lines", name: "Ridge (RAW) Â", visible: "legendonly", line: { width: 2 } },
+        { x: d.r, y: d.ridge_A_state, type: "scatter", mode: "lines", name: "Ridge (STATE) Â", visible: "legendonly", line: { width: 2 } },
+        { x: d.r, y: d.overlap_B, type: "scatter", mode: "lines", name: "Overlap(B, ψ)", visible: "legendonly", line: { width: 2 } }
       ];
 
       renderPlotly(traces, "Ratio sweep", "True fraction of A", "Estimate / similarity");
@@ -328,32 +312,10 @@ document.addEventListener("DOMContentLoaded", () => {
       lastNoiseSweep = d;
 
       const traces = [
-        {
-          x: d.noise, y: d.mae_nnls_raw,
-          type: "scatter", mode: "lines",
-          name: "NNLS MAE (RAW)",
-          line: { width: 3 }
-        },
-        {
-          x: d.noise, y: d.mae_nnls_state,
-          type: "scatter", mode: "lines",
-          name: "NNLS MAE (STATE)",
-          line: { width: 3 }
-        },
-        {
-          x: d.noise, y: d.mae_ridge_raw,
-          type: "scatter", mode: "lines",
-          name: "Ridge MAE (RAW)",
-          visible: "legendonly",
-          line: { width: 2 }
-        },
-        {
-          x: d.noise, y: d.mae_ridge_state,
-          type: "scatter", mode: "lines",
-          name: "Ridge MAE (STATE)",
-          visible: "legendonly",
-          line: { width: 2 }
-        }
+        { x: d.noise, y: d.mae_nnls_raw, type: "scatter", mode: "lines", name: "NNLS MAE (RAW)", line: { width: 3 } },
+        { x: d.noise, y: d.mae_nnls_state, type: "scatter", mode: "lines", name: "NNLS MAE (STATE)", line: { width: 3 } },
+        { x: d.noise, y: d.mae_ridge_raw, type: "scatter", mode: "lines", name: "Ridge MAE (RAW)", visible: "legendonly", line: { width: 2 } },
+        { x: d.noise, y: d.mae_ridge_state, type: "scatter", mode: "lines", name: "Ridge MAE (STATE)", visible: "legendonly", line: { width: 2 } }
       ];
 
       renderPlotly(traces, "Noise sweep", "Noise level", "Mean absolute error (MAE)");
@@ -380,7 +342,7 @@ document.addEventListener("DOMContentLoaded", () => {
     try {
       const statusEl = document.getElementById("retrainStatus");
       statusEl.textContent = "training…";
-      setStatus("Retraining LogReg…");
+      setStatus("Training / Retraining LogReg…");
 
       const payload = {
         samples_per_mol: parseInt(document.getElementById("trainSamples").value),
@@ -396,12 +358,13 @@ document.addEventListener("DOMContentLoaded", () => {
       const d = await res.json();
       if (!res.ok || !d.ok) {
         statusEl.textContent = `error: ${d.error || "unknown"}`;
-        setStatus("Retrain error.");
+        setStatus("Train / Retrain error.");
         return;
       }
 
       statusEl.textContent = `ok (samples/mol=${d.clf_settings.samples_per_mol}, noise_max=${d.clf_settings.noise_max})`;
-      setStatus("Retrain complete.");
+      setStatus("Classifier training complete.");
+      refreshClassifierStatus();
     } catch (e) {
       document.getElementById("retrainStatus").textContent = `JS error: ${e}`;
       setStatus("Retrain JS error.");
@@ -431,4 +394,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
   document.getElementById("downloadRatio").addEventListener("click", downloadRatio);
   document.getElementById("downloadNoise").addEventListener("click", downloadNoise);
+
+  refreshClassifierStatus();
 });

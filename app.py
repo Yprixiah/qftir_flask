@@ -79,8 +79,8 @@ def generate_two_and_unify(molA: str, molB: str, params: SynthParams):
 
 
 # ---- Build templates ----
-TEMPLATES_STATE: dict[str, np.ndarray] = {}  # unit vectors
-TEMPLATES_RAW: dict[str, np.ndarray] = {}    # raw intensity vectors (resampled)
+TEMPLATES_STATE: dict[str, np.ndarray] = {}
+TEMPLATES_RAW: dict[str, np.ndarray] = {}
 
 DEFAULT_TEMPLATE_STD = 25.0
 
@@ -93,19 +93,16 @@ for mol in gen.molset.molecules_list:
 MOLS_SORTED = sorted(TEMPLATES_STATE.keys())
 K = len(MOLS_SORTED)
 
-# Matrices (columns)
-A_STATE = np.column_stack([TEMPLATES_STATE[m] for m in MOLS_SORTED])  # (BINS, K)
-A_RAW = np.column_stack([TEMPLATES_RAW[m] for m in MOLS_SORTED])      # (BINS, K)
+A_STATE = np.column_stack([TEMPLATES_STATE[m] for m in MOLS_SORTED])
+A_RAW = np.column_stack([TEMPLATES_RAW[m] for m in MOLS_SORTED])
 
-# Ridge precompute (state)
 ATA = A_STATE.T @ A_STATE
 ridge_inv = np.linalg.inv(ATA + RIDGE_LAMBDA * np.eye(K))
-ridge_P_STATE = ridge_inv @ A_STATE.T  # (K, BINS)
+ridge_P_STATE = ridge_inv @ A_STATE.T
 
-# Ridge precompute (raw)
 ATAr = A_RAW.T @ A_RAW
 ridge_inv_r = np.linalg.inv(ATAr + RIDGE_LAMBDA * np.eye(K))
-ridge_P_RAW = ridge_inv_r @ A_RAW.T  # (K, BINS)
+ridge_P_RAW = ridge_inv_r @ A_RAW.T
 
 
 def train_classifier(samples_per_mol: int, std: float, noise_max: float, seed: int):
@@ -140,17 +137,17 @@ def train_classifier(samples_per_mol: int, std: float, noise_max: float, seed: i
     return model
 
 
-clf = train_classifier(
-    samples_per_mol=clf_settings["samples_per_mol"],
-    std=clf_settings["std"],
-    noise_max=clf_settings["noise_max"],
-    seed=clf_settings["seed"],
-)
-
-
 @app.get("/")
 def home():
     return render_template("index.html", molecules=MOLS_SORTED, clf_settings=clf_settings)
+
+
+@app.get("/api/clf_status")
+def clf_status():
+    return jsonify({
+        "trained": clf is not None,
+        "clf_settings": clf_settings,
+    })
 
 
 @app.post("/api/retrain_clf")
@@ -168,18 +165,16 @@ def retrain_clf():
         clf_settings["samples_per_mol"] = samples_per_mol
         clf_settings["noise_max"] = noise_max
 
-        return jsonify({"ok": True, "clf_settings": clf_settings})
+        return jsonify({"ok": True, "trained": True, "clf_settings": clf_settings})
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 400
 
 
 def estimate_fractions_state(psi_state: np.ndarray):
-    # NNLS on state
     c_nnls, _ = nnls(A_STATE, psi_state)
     s = float(c_nnls.sum())
     f_nnls = (c_nnls / s) if s > 0 else c_nnls
 
-    # Ridge on state
     c_r = ridge_P_STATE @ psi_state
     c_r = np.clip(c_r, 0.0, None)
     sr = float(c_r.sum())
@@ -188,12 +183,10 @@ def estimate_fractions_state(psi_state: np.ndarray):
 
 
 def estimate_fractions_raw(y_raw: np.ndarray):
-    # NNLS on raw
     c_nnls, _ = nnls(A_RAW, y_raw)
     s = float(c_nnls.sum())
     f_nnls = (c_nnls / s) if s > 0 else c_nnls
 
-    # Ridge on raw
     c_r = ridge_P_RAW @ y_raw
     c_r = np.clip(c_r, 0.0, None)
     sr = float(c_r.sum())
@@ -225,11 +218,9 @@ def generate_detect():
         wn_plot, y_raw = resample_raw(wn, y, bins=BINS)
         psi = unit_normalize(y_raw)
 
-        # overlap results (state)
         topk = topk_matches(psi, TEMPLATES_STATE, k=5)
         overlap_winner = topk[0][0] if topk else None
 
-        # mixture estimates (state + raw)
         f_nnls_state, f_ridge_state = estimate_fractions_state(psi)
         f_nnls_raw, f_ridge_raw = estimate_fractions_raw(y_raw)
 
@@ -238,21 +229,29 @@ def generate_detect():
         est_nnls_raw = topk_fractions(MOLS_SORTED, f_nnls_raw, k=5)
         est_ridge_raw = topk_fractions(MOLS_SORTED, f_ridge_raw, k=5)
 
-        # Pure-ID
         is_pure = (ratio >= 1.0 - PURE_EPS) or (ratio <= PURE_EPS)
         pure_id = None
-        if is_pure and clf is not None:
-            probs = clf.predict_proba(psi.reshape(1, -1))[0]
-            classes = clf.classes_
-            order = np.argsort(-probs)
-            top3 = [{"mol": str(classes[i]), "prob": float(probs[i])} for i in order[:3]]
-            pure_id = {
-                "logreg_top3": top3,
-                "logreg_winner": top3[0]["mol"] if top3 else None,
-                "overlap_winner": overlap_winner,
-                "train_noise_max": float(clf_settings["noise_max"]),
-                "train_samples_per_mol": int(clf_settings["samples_per_mol"]),
-            }
+
+        if is_pure:
+            if clf is None:
+                pure_id = {
+                    "trained": False,
+                    "message": "LogReg classifier not trained yet. Click 'Train / Retrain LogReg' to enable Pure-ID.",
+                    "overlap_winner": overlap_winner,
+                }
+            else:
+                probs = clf.predict_proba(psi.reshape(1, -1))[0]
+                classes = clf.classes_
+                order = np.argsort(-probs)
+                top3 = [{"mol": str(classes[i]), "prob": float(probs[i])} for i in order[:3]]
+                pure_id = {
+                    "trained": True,
+                    "logreg_top3": top3,
+                    "logreg_winner": top3[0]["mol"] if top3 else None,
+                    "overlap_winner": overlap_winner,
+                    "train_noise_max": float(clf_settings["noise_max"]),
+                    "train_samples_per_mol": int(clf_settings["samples_per_mol"]),
+                }
 
         return jsonify({
             "label": label,
@@ -261,6 +260,7 @@ def generate_detect():
             "ratio": ratio,
             "is_pure": is_pure,
             "pure_id": pure_id,
+            "clf_trained": clf is not None,
 
             "topk": [{"mol": m, "overlap": ov, "p0": p0} for (m, ov, p0) in topk],
 
@@ -279,10 +279,6 @@ def generate_detect():
 
 @app.post("/api/ratio_sweep")
 def ratio_sweep():
-    """
-    Sweep ratio r from 0..1 at fixed (molA, molB, std, noise, drift).
-    Returns state- and raw-based A fraction curves + overlaps.
-    """
     try:
         payload = request.get_json(force=True)
 
@@ -352,10 +348,6 @@ def ratio_sweep():
 
 @app.post("/api/noise_sweep")
 def noise_sweep():
-    """
-    Sweep noise from 0..noise_max at fixed (molA, molB, ratio, std, drift).
-    For each noise: N trials -> MAE for A-fraction estimation (state & raw).
-    """
     try:
         payload = request.get_json(force=True)
 
@@ -376,11 +368,7 @@ def noise_sweep():
         trials = int(payload.get("trials", 8))
         trials = max(1, min(50, trials))
 
-        seed = int(payload.get("seed", 123))
-        rng = np.random.default_rng(seed)
-
         idxA = MOLS_SORTED.index(molA)
-
         noises = np.linspace(0.0, noise_max, steps)
 
         mae_nnls_state = []
