@@ -27,6 +27,10 @@ clf_settings = {
     "seed": 0,
 }
 
+# Hosted safety caps for retraining
+HOSTED_MAX_SAMPLES_PER_MOL = 20
+HOSTED_MAX_NOISE_MAX = 0.08
+
 
 def resample_raw(wn: np.ndarray, y: np.ndarray, bins: int = BINS):
     wn_plot = np.linspace(float(wn.min()), float(wn.max()), bins)
@@ -147,6 +151,10 @@ def clf_status():
     return jsonify({
         "trained": clf is not None,
         "clf_settings": clf_settings,
+        "caps": {
+            "samples_per_mol": HOSTED_MAX_SAMPLES_PER_MOL,
+            "noise_max": HOSTED_MAX_NOISE_MAX,
+        }
     })
 
 
@@ -155,18 +163,36 @@ def retrain_clf():
     global clf, clf_settings
     try:
         payload = request.get_json(force=True)
+
         samples_per_mol = int(payload.get("samples_per_mol", clf_settings["samples_per_mol"]))
         noise_max = float(payload.get("noise_max", clf_settings["noise_max"]))
 
+        # hard caps for hosted deployment
+        samples_per_mol = max(5, min(HOSTED_MAX_SAMPLES_PER_MOL, samples_per_mol))
+        noise_max = max(0.0, min(HOSTED_MAX_NOISE_MAX, noise_max))
+
         std = float(clf_settings["std"])
         seed = int(clf_settings["seed"])
+
+        print(f"[retrain] requested -> capped: samples_per_mol={samples_per_mol}, noise_max={noise_max}", flush=True)
 
         clf = train_classifier(samples_per_mol=samples_per_mol, std=std, noise_max=noise_max, seed=seed)
         clf_settings["samples_per_mol"] = samples_per_mol
         clf_settings["noise_max"] = noise_max
 
-        return jsonify({"ok": True, "trained": True, "clf_settings": clf_settings})
+        print("[retrain] completed successfully", flush=True)
+
+        return jsonify({
+            "ok": True,
+            "trained": True,
+            "clf_settings": clf_settings,
+            "caps": {
+                "samples_per_mol": HOSTED_MAX_SAMPLES_PER_MOL,
+                "noise_max": HOSTED_MAX_NOISE_MAX,
+            }
+        })
     except Exception as e:
+        print(f"[retrain] failed: {e}", flush=True)
         return jsonify({"ok": False, "error": str(e)}), 400
 
 

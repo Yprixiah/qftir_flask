@@ -124,7 +124,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (d.trained) {
         el.textContent = `Classifier status: trained (samples/mol=${d.clf_settings.samples_per_mol}, noise_max=${d.clf_settings.noise_max}).`;
       } else {
-        el.textContent = "Classifier status: not trained. Click 'Train / Retrain LogReg' to enable Pure-ID.";
+        el.textContent = `Classifier status: not trained. Click 'Train / Retrain LogReg' to enable Pure-ID. (hosted caps: samples/mol ≤ ${d.caps.samples_per_mol}, noise_max ≤ ${d.caps.noise_max})`;
       }
     } catch {
       document.getElementById("clfStatusText").textContent = "Classifier status: unknown.";
@@ -355,7 +355,18 @@ document.addEventListener("DOMContentLoaded", () => {
         body: JSON.stringify(payload)
       });
 
-      const d = await res.json();
+      const contentType = res.headers.get("content-type") || "";
+      let d;
+
+      if (contentType.includes("application/json")) {
+        d = await res.json();
+      } else {
+        const txt = await res.text();
+        statusEl.textContent = "server error";
+        setStatus(`Retrain failed: ${txt.slice(0, 160)}`);
+        return;
+      }
+
       if (!res.ok || !d.ok) {
         statusEl.textContent = `error: ${d.error || "unknown"}`;
         setStatus("Train / Retrain error.");
